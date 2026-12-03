@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14110f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Pull-up Ranking</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Russo+One&family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#14110f;--card:#221c18;--ink:#fff6ee;--mute:#b9a99c;--acc:#ff7a45;--peach:#ffb48a;--win:#46d68c;--lose:#ff4d5e;
+  --st:env(safe-area-inset-top);--sb:env(safe-area-inset-bottom)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow:hidden}
+.scr{position:fixed;inset:0;display:none;flex-direction:column;overflow-y:auto;padding:calc(18px + var(--st)) 18px calc(18px + var(--sb))}
+.scr.on{display:flex}
+h1,h2,.big{font-family:"Russo One",Manrope,sans-serif;font-weight:400;margin:0;line-height:1.05}
+h1{font-size:40px}h2{font-size:28px;margin-bottom:12px}
+.logo{display:flex;align-items:center;gap:12px;margin:8px 0 18px}.logo b{color:var(--acc)}
+.card{background:var(--card);border-radius:18px;padding:16px;margin-bottom:14px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;text-align:center;margin-top:12px}
+.stats div{background:#2d2520;border-radius:12px;padding:8px 2px}.stats b{display:block;font-size:22px;font-family:"Russo One"}
+.stats span{font-size:12px;color:var(--mute)}
+.pts{font-family:"Russo One";font-size:44px;color:var(--peach)}
+.tier{display:inline-block;background:var(--acc);color:#1a0f08;font-weight:800;border-radius:99px;padding:2px 12px;font-size:14px}
+button{font:800 18px Manrope,sans-serif;border:0;border-radius:16px;padding:16px;min-height:56px;background:var(--acc);color:#1a0f08;width:100%;cursor:pointer}
+button.sec{background:#2d2520;color:var(--ink)}button:disabled{opacity:.4}
+button:focus-visible,input:focus-visible{outline:3px solid var(--peach);outline-offset:2px}
+.menu{display:grid;gap:12px}
+input{font:600 18px Manrope;width:100%;padding:14px;border-radius:14px;border:2px solid #3a302a;background:#1b1613;color:var(--ink)}
+.mute{color:var(--mute);font-size:14px}
+.net{font-size:13px;color:var(--mute)}.net i{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--lose);margin-right:6px}
+.net.ok i{background:var(--win)}
+.code{font-family:"Russo One";font-size:64px;letter-spacing:8px;text-align:center;color:var(--peach)}
+/* арена */
+#arena{padding:0;background:#000}
+#stage{position:absolute;inset:0}
+#stage video,#stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mir{transform:scaleX(-1)}
+.hud{position:absolute;left:0;right:0;top:0;padding:calc(10px + var(--st)) 12px 10px;display:flex;justify-content:space-between;align-items:flex-start;
+  background:linear-gradient(#000c,#0000);z-index:3;gap:8px}
+.score{text-align:center;min-width:90px}.score .big{font-size:64px;text-shadow:0 2px 10px #000}
+.score .nm{font-size:13px;font-weight:800;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.score.opp .big{color:var(--peach)}
+#timer{font-family:"Russo One";font-size:28px;text-align:center;padding-top:14px}
+#msg{position:absolute;left:0;right:0;top:40%;transform:translateY(-50%);text-align:center;font-family:"Russo One";font-size:34px;
+  text-shadow:0 2px 14px #000;z-index:3;padding:0 16px;pointer-events:none}
+#msg.huge{font-size:130px}
+.foot{position:absolute;left:0;right:0;bottom:0;padding:10px 12px calc(12px + var(--sb));background:linear-gradient(#0000,#000d);z-index:3}
+.chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-bottom:10px}
+.chip{background:#000a;border-radius:99px;padding:5px 12px;font-size:14px;font-weight:600}
+.chip.ok{background:#1f6b44e6}.chip.bad{background:#7a1f2ae6}
+#peach{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:150px;
+  pointer-events:none;z-index:4;opacity:0;transform:scale(.3);transition:opacity .15s,transform .25s}
+#peach.show{opacity:1;transform:scale(1)}#peach span{font:400 34px "Russo One";text-shadow:0 0 10px #000}
+.lb{list-style:none;margin:0;padding:0}.lb li{display:flex;gap:10px;align-items:center;padding:12px;border-radius:12px}
+.lb li:nth-child(odd){background:var(--card)}.lb .n{width:30px;font-family:"Russo One";color:var(--mute)}
+.lb .who{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:800}.lb .p{font-family:"Russo One";color:var(--peach)}
+.lb li.me{outline:2px solid var(--acc)}
+.res{text-align:center}.res .big{font-size:56px;margin:20px 0 8px}
+.vs{display:flex;justify-content:center;align-items:center;gap:22px;font-family:"Russo One";font-size:60px;margin:10px 0}
+.vs small{font-size:14px;display:block;font-family:Manrope;font-weight:800;color:var(--mute)}
+.win{color:var(--win)}.lose{color:var(--lose)}
+.spacer{flex:1}
+@media (prefers-reduced-motion:reduce){#peach{transition:none}}
+</style>
+</head>
+<body>
+
+<!-- ДОМ -->
+<section class="scr on" id="home">
+  <div class="logo"><svg width="46" height="46" viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="10" width="56" height="7" rx="3.5" fill="#ff7a45"/><circle cx="32" cy="30" r="8" fill="#ffb48a"/><path d="M20 15 L26 40 M44 15 L38 40" stroke="#ffb48a" stroke-width="6" stroke-linecap="round"/><path d="M24 42h16l-2 16H26z" fill="#ff7a45"/></svg>
+    <h1>PULL-UP <b>RANKING</b></h1></div>
+  <div class="card" id="nameCard" hidden>
+    <h2>Как тебя зовут?</h2>
+    <form id="nameForm" class="row"><input id="nameIn" maxlength="18" placeholder="Ник" autocomplete="nickname" required><button>Погнали</button></form>
+  </div>
+  <div class="card" id="profile">
+    <div class="row" style="justify-content:space-between"><div><div id="pName" style="font-weight:800;font-size:20px"></div><span class="tier" id="pTier"></span></div>
+      <div style="text-align:right"><div class="pts" id="pPts">0</div><div class="mute">очков</div></div></div>
+    <div class="stats"><div><b id="sW">0</b><span>побед</span></div><div><b id="sL">0</b><span>пораж.</span></div><div><b id="sB">0</b><span>рекорд</span></div><div><b id="sT">0</b><span>всего</span></div></div>
+  </div>
+  <div class="menu">
+    <button id="bFind">⚔️ Найти соперника</button>
+    <button id="bCode" class="sec">🔑 Бой с другом по коду</button>
+    <button id="bTrain" class="sec">💪 Тренировка</button>
+    <button id="bRank" class="sec">🏆 Рейтинг</button>
+  </div>
+  <div class="spacer"></div>
+  <p class="net" id="net"><i></i>подключение…</p>
+  <p class="mute">Камера должна видеть турник, обе руки и голову. Повтор засчитывается, только если подбородок выше перекладины, а внизу руки выпрямлены.</p>
+</section>
+
+<!-- ПОИСК -->
+<section class="scr" id="seek">
+  <h2>Ищем соперника…</h2>
+  <p class="mute">Держи приложение открытым. Как только кто-то тоже нажмёт «Найти соперника», вас соединит.</p>
+  <div class="big" style="font-size:80px;text-align:center;margin:30px 0" id="seekAnim">⚔️</div>
+  <p class="mute" id="seekInfo"></p>
+  <div class="spacer"></div>
+  <button class="sec" data-home>Отмена</button>
+</section>
+
+<!-- КОД -->
+<section class="scr" id="codeScr">
+  <h2>Бой с другом</h2>
+  <div class="card">
+    <p style="margin-top:0">Создай комнату и скинь другу код:</p>
+    <button id="bMake">Создать комнату</button>
+  </div>
+  <div class="card">
+    <p style="margin-top:0">Или введи код друга:</p>
+    <form id="joinForm" class="row"><input id="codeIn" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" placeholder="12345" required><button>Войти</button></form>
+  </div>
+  <div class="spacer"></div>
+  <button class="sec" data-home>Назад</button>
+</section>
+
+<!-- АРЕНА -->
+<section class="scr" id="arena">
+  <div id="stage"><video id="video" playsinline muted autoplay></video><canvas id="cv"></canvas></div>
+  <div class="hud">
+    <div class="score"><div class="nm" id="meNm">Ты</div><div class="big" id="meC">0</div></div>
+    <div id="timer"></div>
+    <div class="score opp" id="oppBox"><div class="nm" id="oppNm">…</div><div class="big" id="oppC">–</div></div>
+  </div>
+  <div id="msg"></div>
+  <div id="peach">🍑<span id="peachT">+1</span></div>
+  <div class="foot">
+    <div class="chips"><span class="chip bad" id="cBar">🔎 турник не найден</span><span class="chip" id="cBody">🧍 жду тебя в кадре</span><span class="chip" id="cRoom" hidden></span></div>
+    <div class="row" style="flex-wrap:nowrap">
+      <button class="sec" id="bFlip" style="width:auto;padding:16px 18px" aria-label="Сменить камеру">🔄</button>
+      <button class="sec" id="bSnd" style="width:auto;padding:16px 18px" aria-label="Звук">🔊</button>
+      <button id="bReady">Готов</button>
+      <button class="sec" id="bExit" style="width:auto;padding:16px 18px">✕</button>
+    </div>
+  </div>
+</section>
+
+<!-- РЕЗУЛЬТАТ -->
+<section class="scr" id="result">
+  <div class="res">
+    <div class="big" id="rTitle"></div>
+    <div class="vs"><div><span id="rMe">0</span><small id="rMeN">Ты</small></div><div class="mute" style="font-size:30px">:</div><div><span id="rOpp">0</span><small id="rOppN">Соперник</small></div></div>
+    <p class="pts" id="rPts"></p>
+    <p class="mute" id="rNote"></p>
+  </div>
+  <div class="spacer"></div>
+  <div class="menu"><button id="bAgain">🔁 Реванш</button><button class="sec" data-home>Домой</button></div>
+</section>
+
+<!-- РЕЙТИНГ -->
+<section class="scr" id="rank">
+  <h2>🏆 Рейтинг</h2>
+  <p class="mute" id="rankInfo">Загружаю…</p>
+  <ol class="lb" id="lb"></ol>
+  <div class="spacer"></div>
+  <button class="sec" data-home style="margin-top:14px">Назад</button>
+</section>
+
+<script src="lib/mqtt.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
