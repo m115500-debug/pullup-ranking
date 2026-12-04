@@ -68,6 +68,20 @@ input{font:600 18px Manrope;width:100%;padding:14px;border-radius:14px;border:2p
 .vs small{font-size:14px;display:block;font-family:Manrope;font-weight:800;color:var(--mute)}
 .win{color:var(--win)}.lose{color:var(--lose)}
 .spacer{flex:1}
+.coins{font-family:"Russo One";color:#f5c542}
+.heroBox{display:flex;gap:14px;align-items:center}
+.heroBox>span{flex:none;line-height:0}.heroBox svg{background:radial-gradient(circle at 50% 60%,#3a2c22,#221c18 70%);border-radius:16px}
+.stat{display:flex;gap:12px;align-items:center;padding:12px 0;border-top:1px solid #3a302a}
+.stat:first-child{border-top:0}.stat .i{font-size:28px}.stat .t{flex:1}.stat b{font-size:17px}
+.stat button{width:auto;min-height:48px;padding:10px 14px;font-size:15px;white-space:nowrap}
+.pips{display:flex;gap:3px;margin:4px 0}.pips i{width:12px;height:6px;border-radius:3px;background:#3a302a}.pips i.on{background:var(--acc)}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}.tabs button{width:auto;min-height:44px;padding:8px 12px;font-size:15px;flex:1 0 auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.item{background:#2d2520;border-radius:14px;padding:10px;text-align:center;display:flex;flex-direction:column;gap:6px;align-items:center}
+.item.eq{outline:2px solid var(--win)}.item .nm{font-weight:800;font-size:15px}
+.item button{min-height:44px;padding:8px;font-size:15px}
+.heroes{display:flex;justify-content:center;gap:24px;margin-top:6px}.heroes div{text-align:center;font-size:13px;color:var(--mute)}
+.lb svg{flex:none}
 @media (prefers-reduced-motion:reduce){#peach{transition:none}}
 </style>
 </head>
@@ -82,7 +96,9 @@ input{font:600 18px Manrope;width:100%;padding:14px;border-radius:14px;border:2p
     <form id="nameForm" class="row"><input id="nameIn" maxlength="18" placeholder="Ник" autocomplete="nickname" required><button>Погнали</button></form>
   </div>
   <div class="card" id="profile">
-    <div class="row" style="justify-content:space-between"><div><div id="pName" style="font-weight:800;font-size:20px"></div><span class="tier" id="pTier"></span></div>
+    <div class="heroBox"><span id="pHero"></span>
+      <div style="flex:1"><div id="pName" style="font-weight:800;font-size:20px"></div><span class="tier" id="pTier"></span>
+        <div class="mute" style="margin-top:6px">Уровень <b id="pLvl" style="color:var(--ink)">1</b> · <span class="coins" id="pCoins">0</span> 🪙</div></div>
       <div style="text-align:right"><div class="pts" id="pPts">0</div><div class="mute">очков</div></div></div>
     <div class="stats"><div><b id="sW">0</b><span>побед</span></div><div><b id="sL">0</b><span>пораж.</span></div><div><b id="sB">0</b><span>рекорд</span></div><div><b id="sT">0</b><span>всего</span></div></div>
   </div>
@@ -90,11 +106,12 @@ input{font:600 18px Manrope;width:100%;padding:14px;border-radius:14px;border:2p
     <button id="bFind">⚔️ Найти соперника</button>
     <button id="bCode" class="sec">🔑 Бой с другом по коду</button>
     <button id="bTrain" class="sec">💪 Тренировка</button>
+    <button id="bHero" class="sec">🛡️ Персонаж и магазин</button>
     <button id="bRank" class="sec">🏆 Рейтинг</button>
   </div>
   <div class="spacer"></div>
   <p class="net" id="net"><i></i>подключение…</p>
-  <p class="mute">Камера должна видеть турник, обе руки и голову. Повтор засчитывается, только если подбородок выше перекладины, а внизу руки выпрямлены.</p>
+  <p class="mute">Камера должна видеть турник и тебя целиком, вместе с ногами. Повтор засчитывается, только если подбородок выше перекладины, внизу руки выпрямлены, а ноги не касаются земли. Прыжки, толчки ногами и раскачка не засчитываются.</p>
 </section>
 
 <!-- ПОИСК -->
@@ -133,7 +150,7 @@ input{font:600 18px Manrope;width:100%;padding:14px;border-radius:14px;border:2p
   <div id="msg"></div>
   <div id="peach">🍑<span id="peachT">+1</span></div>
   <div class="foot">
-    <div class="chips"><span class="chip bad" id="cBar">🔎 турник не найден</span><span class="chip" id="cBody">🧍 жду тебя в кадре</span><span class="chip" id="cRoom" hidden></span></div>
+    <div class="chips"><span class="chip bad" id="cBar">🔎 турник не найден</span><span class="chip" id="cBody">🧍 жду тебя в кадре</span><span class="chip bad" id="cFoul" hidden></span><span class="chip" id="cRoom" hidden></span></div>
     <div class="row" style="flex-wrap:nowrap">
       <button class="sec" id="bFlip" style="width:auto;padding:16px 18px" aria-label="Сменить камеру">🔄</button>
       <button class="sec" id="bSnd" style="width:auto;padding:16px 18px" aria-label="Звук">🔊</button>
@@ -148,11 +165,24 @@ input{font:600 18px Manrope;width:100%;padding:14px;border-radius:14px;border:2p
   <div class="res">
     <div class="big" id="rTitle"></div>
     <div class="vs"><div><span id="rMe">0</span><small id="rMeN">Ты</small></div><div class="mute" style="font-size:30px">:</div><div><span id="rOpp">0</span><small id="rOppN">Соперник</small></div></div>
+    <div class="heroes"><div><span id="rHeroMe"></span><br>ур. <span id="rLvlMe"></span></div><div><span id="rHeroOpp"></span><br>ур. <span id="rLvlOpp"></span></div></div>
     <p class="pts" id="rPts"></p>
+    <p class="coins" id="rCoins" style="font-size:24px;margin:0"></p>
     <p class="mute" id="rNote"></p>
   </div>
   <div class="spacer"></div>
   <div class="menu"><button id="bAgain">🔁 Реванш</button><button class="sec" data-home>Домой</button></div>
+</section>
+
+<!-- ПЕРСОНАЖ -->
+<section class="scr" id="heroScr">
+  <div class="card heroBox"><span id="hHero"></span>
+    <div><div id="hName" style="font-weight:800;font-size:22px"></div><div class="mute">Уровень <b id="hLvl" style="color:var(--ink)"></b></div>
+      <div class="coins" style="font-size:30px;margin-top:6px"><span id="hCoins">0</span> 🪙</div>
+      <div class="mute">Монеты дают за бои. Сила, ловкость и магия увеличивают награду, на сам счёт не влияют.</div></div></div>
+  <div class="card"><h2>Прокачка</h2><div id="statList"></div></div>
+  <div class="card"><h2>Магазин</h2><div class="tabs" id="shopTabs"></div><div class="grid" id="shopGrid"></div></div>
+  <button class="sec" data-home>Назад</button>
 </section>
 
 <!-- РЕЙТИНГ -->
