@@ -1,5 +1,5 @@
 // Кэш: приложение открывается быстрее и тяжёлые файлы ИИ качаются один раз.
-const C = 'pr-v3';
+const C = 'pr-v4';
 const HEAVY = /\/lib\//;
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())));

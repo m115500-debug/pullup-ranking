@@ -293,7 +293,7 @@ function startYolo() {
 }
 function yoloFrame() {
   const now = performance.now();
-  if (!Y.ready || !Y.worker || Y.busy || now - Y.sent < 300 || !T.hanging) return;
+  if (!Y.ready || !Y.worker || Y.busy || now - Y.sent < (T.hanging ? 300 : 600)) return;
   Y.busy = true; Y.sent = now;
   createImageBitmap(video).then(bmp => Y.worker.postMessage({ t: 'frame', bmp }, [bmp])).catch(() => { Y.busy = false; });
 }
@@ -392,12 +392,13 @@ function loop() {
     if (cv.width !== video.videoWidth) { cv.width = video.videoWidth; cv.height = video.videoHeight; }
     const res = landmarker.detectForVideo(video, performance.now());
     ctx.clearRect(0, 0, cv.width, cv.height);
+    yoloFrame(); drawYolo();
     const lm = res.landmarks && res.landmarks[0];
     if (!lm) { T.body = false; chips(); return; }
     const du = new DrawingUtils(ctx);
     du.drawConnectors(lm, PoseLandmarker.POSE_CONNECTIONS, { color: '#ffb48a', lineWidth: 4 });
     du.drawLandmarks(lm, { color: '#fff', radius: 3 });
-    analyse(lm); yoloFrame();
+    analyse(lm);
     if (T.bar) {
       const ok = barOk();
       ctx.strokeStyle = ok ? '#46d68c' : '#ffd84d'; ctx.lineWidth = 8; ctx.setLineDash(ok ? [] : [18, 12]);
@@ -406,6 +407,13 @@ function loop() {
     chips();
   };
   step();
+}
+// рамки турников, которые видит ИИ (видно ещё до того, как повиснешь)
+function drawYolo() {
+  if (!Y.boxes.length || performance.now() - Y.at > 1500) return;
+  ctx.lineWidth = 3; ctx.strokeStyle = '#46d68caa'; ctx.setLineDash([10, 8]);
+  for (const b of Y.boxes) ctx.strokeRect(b.x1 * cv.width, b.y1 * cv.height, (b.x2 - b.x1) * cv.width, (b.y2 - b.y1) * cv.height);
+  ctx.setLineDash([]);
 }
 const barOk = () => T.locked && T.bar && performance.now() - T.lastSeen < 3500;
 
@@ -492,7 +500,11 @@ function chips() {
   const b = $('cBar'), body = $('cBody');
   if (barOk()) { b.className = 'chip ok'; b.textContent = T.src === 'ИИ' ? '✅ ИИ видит турник' : '✅ турник найден'; }
   else if (T.locked) { b.className = 'chip bad'; b.textContent = T.hanging ? '⚠️ турник потерян' : '🔎 повисни на турнике'; }
-  else { b.className = 'chip bad'; b.textContent = T.hanging ? '🔎 ищу турник…' : '🔎 повисни на турнике'; }
+  else {
+    const seen = Y.boxes.length && performance.now() - Y.at < 1500;
+    b.className = 'chip ' + (seen ? 'ok' : 'bad');
+    b.textContent = seen ? (T.hanging ? '🔎 проверяю хват…' : '👀 ИИ видит турник — повисни') : (T.hanging ? '🔎 ищу турник…' : '🔎 наведи камеру на турник');
+  }
   body.className = 'chip ' + (T.body ? 'ok' : 'bad');
   body.textContent = !T.body ? '🧍 не вижу голову и руки' : !T.legs ? '🦵 ноги не в кадре' : T.onBar ? '💪 на турнике' : '🧍 вижу тебя';
   if (!T.legs && T.body) body.className = 'chip bad';
