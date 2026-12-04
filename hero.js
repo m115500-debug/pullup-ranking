@@ -9,7 +9,7 @@ export const MAX_LVL = 10;
 export const statCost = n => 30 * n + 20 * n * n; // цена n-го уровня
 
 export const SLOTS = {
-  w: { title: 'Оружие', list: [['none', 'Без оружия', 0], ['sword', 'Меч', 150], ['axe', 'Топор', 300], ['nunchaku', 'Нунчаки', 400], ['katana', 'Катана', 800], ['peach', 'Персиковый жезл', 1500]] },
+  w: { title: 'Оружие', list: [['none', 'Без оружия', 0], ['sword', 'Меч', 150], ['axe', 'Топор', 300], ['nunchaku', 'Нунчаки', 400], ['katana', 'Катана', 800], ['staff', 'Магический посох', 1500]] },
   f: { title: 'Обувь', list: [['bare', 'Босиком', 0], ['sandals', 'Сандали', 100], ['sneakers', 'Кроссы', 250], ['boots', 'Сапоги', 400], ['gold', 'Золотые кроссы', 1200]] },
   h: { title: 'Голова', list: [['none', 'Ничего', 0], ['cap', 'Кепка', 120], ['helmet', 'Шлем', 350], ['viking', 'Рогатый шлем', 600], ['crown', 'Корона', 2000]] },
   c: { title: 'Форма', list: [['orange', 'Оранжевая', 0], ['blue', 'Синяя', 150], ['green', 'Зелёная', 150], ['black', 'Чёрная', 300], ['gold', 'Золотая', 1500]] },
@@ -19,6 +19,9 @@ export const DEFAULT_SKIN = { w: 'none', f: 'bare', h: 'none', c: 'orange' };
 // Профиль старой версии → новой
 export function upgradeProfile(me) {
   if (me.coins == null) me.coins = me.points || 0;
+  // старый предмет переименован
+  if (me.owned?.w?.includes('peach')) me.owned.w = me.owned.w.map(x => x === 'peach' ? 'staff' : x);
+  if (me.skin?.w === 'peach') me.skin.w = 'staff';
   me.stats = Object.assign({ str: 0, agi: 0, mag: 0 }, me.stats);
   me.skin = cleanSkin(me.skin);
   me.owned = me.owned || {};
@@ -51,7 +54,7 @@ function weapon(w) {
     case 'axe': return `<g transform="rotate(-35 60 92)"><rect x="58" y="44" width="5" height="76" rx="2" fill="#7a5530"/><path d="M63 46 q22 4 18 26 q-10 -6 -18 -6z" fill="#c7d0d9"/></g>`;
     case 'nunchaku': return `<g><rect x="80" y="96" width="6" height="22" rx="2" fill="#8a5a2b"/><path d="M83 118 q4 6 -2 10" stroke="#999" stroke-width="2" fill="none"/><rect x="74" y="126" width="6" height="22" rx="2" fill="#8a5a2b" transform="rotate(20 77 137)"/></g>`;
     case 'katana': return `<g transform="rotate(-40 60 92)"><path d="M58 28 q4 40 0 78 h4 q4 -38 0 -78z" fill="#eef3f7"/><rect x="52" y="104" width="16" height="4" rx="2" fill="#222"/><rect x="57" y="107" width="6" height="18" rx="2" fill="#b3202a"/></g>`;
-    case 'peach': return `<g transform="rotate(-30 60 92)"><rect x="58" y="44" width="5" height="78" rx="2" fill="#9b6b3d"/><circle cx="60.5" cy="40" r="11" fill="#ff9a7a"/><path d="M60.5 30 v20" stroke="#e0705a" stroke-width="2"/><path d="M60 30 q6 -8 12 -4 q-6 6 -12 4" fill="#4caf50"/></g>`;
+    case 'staff': return `<g transform="rotate(-30 60 92)"><rect x="58" y="44" width="5" height="78" rx="2" fill="#6b4a2b"/><circle cx="60.5" cy="40" r="9" fill="#6fd3ff" stroke="#c8f1ff" stroke-width="2"/><circle cx="58" cy="37" r="2.5" fill="#fff"/></g>`;
     default: return '';
   }
 }

@@ -259,7 +259,7 @@ function finish() {
   $('rMe').textContent = my; $('rOpp').textContent = opp == null ? '?' : opp;
   $('rMeN').textContent = me.name; $('rOppN').textContent = room.opp ? room.opp.name : 'Соперник';
   $('rPts').textContent = `+${gain} ${plural(gain, 'очко', 'очка', 'очков')}`;
-  $('rNote').textContent = cls === 'win' ? 'Попа соперника посрамлена 🍑' : cls === 'lose' ? 'Качай спину и бери реванш!' : '';
+  $('rNote').textContent = cls === 'win' ? 'Соперник повержен 🏆' : cls === 'lose' ? 'Качай спину и бери реванш!' : '';
   say(title);
   setTimeout(() => { stopCamera(); show('result'); }, 1200);
 }
@@ -496,7 +496,7 @@ function rep() {
   T.count++; setCount(T.count);
   if (mode === 'duel') rpub({ t: 'score', c: T.count });
   if (mode === 'train' && T.count > me.best) { me.best = T.count; save(); publishProfile(); }
-  peach(); if (sound) { say(String(T.count)); } navigator.vibrate?.(60);
+  pop(); if (sound) { say(String(T.count)); } navigator.vibrate?.(60);
 }
 function setCount(c) { $('meC').textContent = c; }
 function chips() {
@@ -516,11 +516,11 @@ function chips() {
 
 function plural(n, a, b, c) { const m = n % 100, d = n % 10; return m > 10 && m < 20 ? c : d === 1 ? a : d >= 2 && d <= 4 ? b : c; }
 // ---------- эффекты ----------
-const phrases = ['+1!', 'Попа! 🔥', 'Ещё!', 'Красава!', 'Мощь!', 'Попа одобряет', 'Зверь!'];
+const phrases = ['+1!', 'Есть! 🔥', 'Ещё!', 'Красава!', 'Мощь!', 'Чисто!', 'Зверь!'];
 let pt = 0;
-function peach() {
-  $('peachT').textContent = phrases[Math.floor(Math.random() * phrases.length)];
-  const p = $('peach'); p.classList.add('show'); clearTimeout(pt); pt = setTimeout(() => p.classList.remove('show'), 700);
+function pop() {
+  $('popT').textContent = phrases[Math.floor(Math.random() * phrases.length)];
+  const p = $('pop'); p.classList.add('show'); clearTimeout(pt); pt = setTimeout(() => p.classList.remove('show'), 700);
 }
 function big(t, huge) { const m = $('msg'); m.textContent = t; m.classList.toggle('huge', !!huge); }
 function say(t) {
