@@ -273,7 +273,7 @@ $('bAgain').onclick = () => {
 const video = $('video'), cv = $('cv'), ctx = cv.getContext('2d');
 const off = document.createElement('canvas'), octx = off.getContext('2d', { willReadFrequently: true });
 let landmarker = null, stream = null, facing = 'user', mode = 'train', training = false, raf = 0, frame = 0;
-const T = { count: 0, phase: 'wait', bar: null, lockDy: null, hits: [], lastSeen: 0, ridgeAt: 0, locked: false, src: '', body: false };
+const T = { count: 0, phase: 'wait', bar: null, ref: null, hits: [], lastSeen: 0, yAt: 0, locked: false, src: '', body: false, armMax: 0 };
 
 // ---------- ИИ-детектор турника (модель YOLO, отдельный поток) ----------
 const Y = { worker: null, ready: false, busy: false, sent: 0, at: 0, boxes: [] };
@@ -297,16 +297,24 @@ function yoloFrame() {
   Y.busy = true; Y.sent = now;
   createImageBitmap(video).then(bmp => Y.worker.postMessage({ t: 'frame', bmp }, [bmp])).catch(() => { Y.busy = false; });
 }
-// рамка турника, за которую держатся руки
+const seg = (lm, i, j) => Math.hypot(lm[i].x - lm[j].x, lm[i].y - lm[j].y);
+// точка хвата: костяшки (мизинец + указательный) — по ИИ турника перекладина проходит именно там
+function handPt(lm, r) {
+  const p = lm[r ? 18 : 17], i = lm[r ? 20 : 19];
+  return { x: (p.x + i.x) / 2, y: (p.y + i.y) / 2 };
+}
+// палка от одной руки до другой (чуть длиннее хвата)
+function handsLine(lm) {
+  let a = handPt(lm, 0), b = handPt(lm, 1); if (a.x > b.x) [a, b] = [b, a];
+  const dx = b.x - a.x, dy = b.y - a.y, e = 0.2;
+  return { x1: a.x - dx * e, y1: a.y - dy * e, x2: b.x + dx * e, y2: b.y + dy * e };
+}
+// обе кисти внутри рамок турника, которые видит ИИ (рамка наклонного турника — тоже подходит)
 function yoloMatch(lm) {
   if (!Y.boxes.length || performance.now() - Y.at > 1500) return null;
-  const a = lm[15], b = lm[16], lx = Math.min(a.x, b.x), rx = Math.max(a.x, b.x), grip = Math.max(rx - lx, 0.02);
-  const hy = Math.min(...[15, 16, 17, 18, 19, 20].map(i => lm[i].y)), wy = Math.max(a.y, b.y);
-  for (const bx of Y.boxes) {
-    const cover = (Math.min(bx.x2, rx) - Math.max(bx.x1, lx)) / grip;
-    const cy = (bx.y1 + bx.y2) / 2, tol = Math.max(0.04, bx.y2 - bx.y1);
-    if (cover > 0.6 && cy > hy - tol && cy < wy + tol) return bx;
-  }
+  const hands = [handPt(lm, 0), handPt(lm, 1)];
+  const inBox = (p, b) => { const m = Math.max(0.03, (b.y2 - b.y1) * 0.3); return p.x > b.x1 - 0.03 && p.x < b.x2 + 0.03 && p.y > b.y1 - m && p.y < b.y2 + m; };
+  if (hands.every(p => Y.boxes.some(b => inBox(p, b)))) return Y.boxes.find(b => inBox(hands[0], b));
   return null;
 }
 
@@ -333,7 +341,7 @@ function stopCamera() {
   try { wake?.release(); } catch {} wake = null;
 }
 async function openArena(m) {
-  mode = m; training = false; T.count = 0; T.phase = 'wait'; T.lockDy = null; T.bar = null; T.hits = []; T.locked = false; T.lastSeen = 0;
+  mode = m; training = false; T.count = 0; T.phase = 'wait'; T.ref = null; T.bar = null; T.hits = []; T.locked = false; T.lastSeen = 0; T.yAt = 0; T.armMax = 0; T.arms = [];
   setCount(0); $('timer').textContent = ''; big('');
   $('meNm').textContent = me.name || 'Ты';
   show('arena'); updateArenaUI();
@@ -401,7 +409,7 @@ function loop() {
     analyse(lm);
     if (T.bar) {
       const ok = barOk();
-      ctx.strokeStyle = ok ? '#46d68c' : '#ffd84d'; ctx.lineWidth = 8; ctx.setLineDash(ok ? [] : [18, 12]);
+      ctx.strokeStyle = ok ? '#46d68c' : '#ffd84d'; ctx.lineWidth = 10; ctx.lineCap = 'round'; ctx.setLineDash(ok ? [] : [18, 12]);
       ctx.beginPath(); ctx.moveTo(T.bar.x1 * cv.width, T.bar.y1 * cv.height); ctx.lineTo(T.bar.x2 * cv.width, T.bar.y2 * cv.height); ctx.stroke(); ctx.setLineDash([]);
     }
     chips();
@@ -424,49 +432,44 @@ function analyse(lm) {
   if (!T.body) return;
   const shY = (lm[11].y + lm[12].y) / 2, wrY = (lm[15].y + lm[16].y) / 2;
   const hipY = (lm[23].y + lm[24].y) / 2;
-  // висит: руки над плечами; а если турник уже найден — руки на перекладине (в верхней точке плечи почти у рук)
-  T.hanging = wrY < shY - 0.04 || (T.locked && T.bar && Math.abs(wrY - barYAt(T.bar, (lm[15].x + lm[16].x) / 2)) < 0.07 && wrY < hipY);
+  const now = performance.now();
+  // Перекладина всегда проходит через обе кисти — при любом ракурсе (прямо, сбоку, под углом)
+  const hl = handsLine(lm), hx = (hl.x1 + hl.x2) / 2, hy = (hl.y1 + hl.y2) / 2;
+  const nearRef = T.locked && T.ref && Math.abs(hy - barYAt(T.ref, hx)) < 0.07 && Math.abs(hx - (T.ref.x1 + T.ref.x2) / 2) < 0.15;
+  // висит: руки над плечами, или руки на найденном турнике (в верхней точке плечи почти у рук)
+  T.hanging = wrY < shY - 0.04 || (nearRef && wrY < hipY);
   if (!T.hanging && wrY > shY) judge.standing(lm); // стоит, руки опущены — уровень пола
 
-  const now = performance.now();
-  // 1) ИИ-детектор турника (YOLO): есть ли перекладина там, где руки
   if (T.hanging) {
-    const yb = yoloMatch(lm);
-    if (yb) {
-      T.lastSeen = now; T.src = 'ИИ';
-      if (!T.locked) { T.locked = true; say('Турник найден'); }
-      const cy = (yb.y1 + yb.y2) / 2;
-      if (now - T.ridgeAt > 1000 || !T.bar) T.bar = { x1: yb.x1, y1: cy, x2: yb.x2, y2: cy };
+    // 1) ИИ брата видит турник там, где кисти
+    if (yoloMatch(lm)) {
+      T.yAt = now; T.ref = hl; T.lastSeen = now;
+      if (!T.locked) { T.locked = true; T.src = 'ИИ'; say('Турник найден'); }
+    } else if (!T.locked && frame % 3 === 0) {
+      // 2) запасной способ: тонкая линия через кисти
+      const { g, W, H } = grabGray();
+      const r = detectBar(g, W, H, lm, null);
+      T.hits.push(r && r.found ? 1 : 0); if (T.hits.length > 7) T.hits.shift();
+      if (T.hits.reduce((x, y) => x + y, 0) >= 5) { T.locked = true; T.src = 'линия'; T.ref = hl; T.lastSeen = now; say('Турник найден'); }
     }
   }
-  // 2) точная линия перекладины по картинке (каждые 3 кадра)
-  if (T.hanging && frame % 3 === 0) {
-    const { g, W, H } = grabGray();
-    const r = detectBar(g, W, H, lm, T.lockDy);
-    const hit = !!(r && r.found);
-    if (hit) { T.bar = r.line; T.ridgeAt = now; }
-    if (T.lockDy == null) {
-      T.hits.push(hit ? r.dy : null); if (T.hits.length > 7) T.hits.shift();
-      const good = T.hits.filter(v => v != null);
-      if (good.length >= 5) {
-        T.lockDy = good.sort((a, b) => a - b)[2]; T.lastSeen = now;
-        if (!T.locked) { T.locked = true; T.src = 'линия'; say('Турник найден'); }
-      }
-    } else if (hit) { if (T.locked) T.lastSeen = now; }
-    else if (now - T.ridgeAt > 6000) { T.lockDy = null; T.hits = []; }
-  }
-  if (T.locked && now - T.lastSeen > 12000) { T.locked = false; } // долго не видно: ищем заново
-  if (!T.locked || !T.bar) return;
+  const onBar = T.locked && T.hanging && (nearRef || now - T.yAt < 1500);
+  if (onBar) { T.lastSeen = now; T.bar = hl; }
+  if (T.locked && now - T.lastSeen > 12000) { T.locked = false; T.hits = []; } // долго нет на турнике: ищем заново
+  if (!T.locked || !T.bar) { T.onBar = false; return; }
 
   const mouthX = (lm[9].x + lm[10].x) / 2, mouthY = (lm[9].y + lm[10].y) / 2;
   const barMouth = barYAt(T.bar, mouthX);
-  const barWr = barYAt(T.bar, (lm[15].x + lm[16].x) / 2);
-  const onBar = T.hanging && Math.abs(wrY - barWr) < 0.08;
-  T.dbg = { mouthY, barMouth, elbow: 0, wrY, barWr };
+  // руки прямые? Сбоку согнутая рука может казаться прямой — поэтому ещё сравниваем её видимую длину с максимальной
+  const armLen = (seg(lm, 11, 13) + seg(lm, 13, 15) + seg(lm, 12, 14) + seg(lm, 14, 16)) / 2;
+  // «полная длина руки» — 90-й процентиль за последние ~3 секунды на турнике (единичные ошибки не мешают)
+  T.arms = T.arms || []; T.arms.push(armLen); if (T.arms.length > 90) T.arms.shift();
+  T.armMax = [...T.arms].sort((x, y) => x - y)[Math.floor(T.arms.length * 0.9)];
   const elbow = (angle(lm[11], lm[13], lm[15]) + angle(lm[12], lm[14], lm[16])) / 2;
+  const straight = elbow > 140 && armLen > 0.8 * T.armMax;
   const up = mouthY < barMouth;
-  const down = elbow > 145 && lm[0].y > barMouth + 0.05;
-  T.onBar = onBar; T.dbg.elbow = elbow; T.dbg.up = up; T.dbg.down = down;
+  const down = straight && lm[0].y > barMouth + 0.3 * T.armMax; // голова заметно ниже турника (в длинах руки — не зависит от ракурса и расстояния)
+  T.onBar = onBar; T.dbg = { mouthY, barMouth, elbow, up, down };
 
   const counting = mode === 'train' ? training : (room && room.phase === 'go');
   if (!onBar) { T.phase = 'wait'; judge.win = null; return; }

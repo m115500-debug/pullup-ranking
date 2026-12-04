@@ -83,6 +83,7 @@ export function detectBar(g, W, H, lm, lockedDy = null, TH = 12) {
 
 // Высота турника (в долях кадра) в точке x
 export function barYAt(line, x) {
+  if (Math.abs(line.x2 - line.x1) < 0.02) return (line.y1 + line.y2) / 2; // снимают почти сбоку: руки одна за другой
   const t = (x - line.x1) / ((line.x2 - line.x1) || 1e-6);
   return line.y1 + (line.y2 - line.y1) * t;
 }

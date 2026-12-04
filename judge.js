@@ -47,7 +47,8 @@ export class RepJudge {
     w.arm = Math.max(w.arm, arm); w.shLow = Math.max(w.shLow, shY);
     const rise = w.arm > 0 ? (w.shLow - shY) / w.arm : 0;
     const elbow = (ang(lm[11], lm[13], lm[15]) + ang(lm[12], lm[14], lm[16])) / 2;
-    if (rise > 0.25 && elbow > 150) w.drive++;           // тело поднялось, а руки прямые → подняли ноги
+    // тело поднялось, а руки прямые (и по углу, и по видимой длине — сбоку согнутая рука может казаться прямой) → подняли ноги
+    if (rise > 0.25 && elbow > 150 && arm > 0.9 * w.arm) w.drive++;
     if (!legsVisible(lm)) { w.noLegs++; return; }
     if (rise > 0.4 && this.onGround(lm)) w.ground++;      // наполовину подтянулся, а стоит на земле
     const knee = (ang(lm[23], lm[25], lm[27]) + ang(lm[24], lm[26], lm[28])) / 2;
