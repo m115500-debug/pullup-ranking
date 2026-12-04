@@ -273,7 +273,42 @@ $('bAgain').onclick = () => {
 const video = $('video'), cv = $('cv'), ctx = cv.getContext('2d');
 const off = document.createElement('canvas'), octx = off.getContext('2d', { willReadFrequently: true });
 let landmarker = null, stream = null, facing = 'user', mode = 'train', training = false, raf = 0, frame = 0;
-const T = { count: 0, phase: 'wait', bar: null, lockDy: null, hits: [], lastSeen: 0, body: false };
+const T = { count: 0, phase: 'wait', bar: null, lockDy: null, hits: [], lastSeen: 0, ridgeAt: 0, locked: false, src: '', body: false };
+
+// ---------- ИИ-детектор турника (модель YOLO, отдельный поток) ----------
+const Y = { worker: null, ready: false, busy: false, sent: 0, at: 0, boxes: [] };
+function startYolo() {
+  if (Y.worker) return;
+  try {
+    Y.worker = new Worker('./bar-worker.js', { type: 'module' });
+    Y.worker.onmessage = e => {
+      const m = e.data;
+      if (m.t === 'ready') Y.ready = true;
+      else if (m.t === 'boxes') { Y.boxes = m.boxes; Y.at = performance.now(); Y.busy = false; Y.ms = m.ms; }
+      else if (m.t === 'error') { console.warn('YOLO', m.msg); Y.worker = null; }
+    };
+    Y.worker.onerror = e => { console.warn('YOLO worker', e.message); Y.worker = null; Y.ready = false; };
+    Y.worker.postMessage({ t: 'init', url: new URL('./lib/bar_yolo.onnx', location.href).href });
+  } catch (e) { console.warn('YOLO off', e); Y.worker = null; }
+}
+function yoloFrame() {
+  const now = performance.now();
+  if (!Y.ready || !Y.worker || Y.busy || now - Y.sent < 300 || !T.hanging) return;
+  Y.busy = true; Y.sent = now;
+  createImageBitmap(video).then(bmp => Y.worker.postMessage({ t: 'frame', bmp }, [bmp])).catch(() => { Y.busy = false; });
+}
+// рамка турника, за которую держатся руки
+function yoloMatch(lm) {
+  if (!Y.boxes.length || performance.now() - Y.at > 1500) return null;
+  const a = lm[15], b = lm[16], lx = Math.min(a.x, b.x), rx = Math.max(a.x, b.x), grip = Math.max(rx - lx, 0.02);
+  const hy = Math.min(...[15, 16, 17, 18, 19, 20].map(i => lm[i].y)), wy = Math.max(a.y, b.y);
+  for (const bx of Y.boxes) {
+    const cover = (Math.min(bx.x2, rx) - Math.max(bx.x1, lx)) / grip;
+    const cy = (bx.y1 + bx.y2) / 2, tol = Math.max(0.04, bx.y2 - bx.y1);
+    if (cover > 0.6 && cy > hy - tol && cy < wy + tol) return bx;
+  }
+  return null;
+}
 
 async function loadModel() {
   if (landmarker) return landmarker;
@@ -298,12 +333,12 @@ function stopCamera() {
   try { wake?.release(); } catch {} wake = null;
 }
 async function openArena(m) {
-  mode = m; training = false; T.count = 0; T.phase = 'wait'; T.lockDy = null; T.bar = null; T.hits = [];
+  mode = m; training = false; T.count = 0; T.phase = 'wait'; T.lockDy = null; T.bar = null; T.hits = []; T.locked = false; T.lastSeen = 0;
   setCount(0); $('timer').textContent = ''; big('');
   $('meNm').textContent = me.name || 'Ты';
   show('arena'); updateArenaUI();
   try {
-    await loadModel(); await startCamera(); big('');
+    await loadModel(); startYolo(); await startCamera(); big('');
     loop();
   } catch (e) {
     console.error(e);
@@ -362,7 +397,7 @@ function loop() {
     const du = new DrawingUtils(ctx);
     du.drawConnectors(lm, PoseLandmarker.POSE_CONNECTIONS, { color: '#ffb48a', lineWidth: 4 });
     du.drawLandmarks(lm, { color: '#fff', radius: 3 });
-    analyse(lm);
+    analyse(lm); yoloFrame();
     if (T.bar) {
       const ok = barOk();
       ctx.strokeStyle = ok ? '#46d68c' : '#ffd84d'; ctx.lineWidth = 8; ctx.setLineDash(ok ? [] : [18, 12]);
@@ -372,40 +407,58 @@ function loop() {
   };
   step();
 }
-const barOk = () => T.bar && performance.now() - T.lastSeen < 2500;
+const barOk = () => T.locked && T.bar && performance.now() - T.lastSeen < 3500;
 
 function analyse(lm) {
   const need = [0, 9, 10, 11, 12, 13, 14, 15, 16];
-  T.legs = [25, 26, 27, 28].every(i => vis(lm[i]));
+  T.legs = [25, 26, 27, 28].every(i => vis(lm[i])); T.lm = lm;
   T.body = need.every(i => vis(lm[i]));
   if (!T.body) return;
   const shY = (lm[11].y + lm[12].y) / 2, wrY = (lm[15].y + lm[16].y) / 2;
-  T.hanging = wrY < shY - 0.04;
-  if (!T.hanging) judge.standing(lm);
+  const hipY = (lm[23].y + lm[24].y) / 2;
+  // висит: руки над плечами; а если турник уже найден — руки на перекладине (в верхней точке плечи почти у рук)
+  T.hanging = wrY < shY - 0.04 || (T.locked && T.bar && Math.abs(wrY - barYAt(T.bar, (lm[15].x + lm[16].x) / 2)) < 0.07 && wrY < hipY);
+  if (!T.hanging && wrY > shY) judge.standing(lm); // стоит, руки опущены — уровень пола
 
-  // турник: проверяем каждые 3 кадра, пока висишь на руках
+  const now = performance.now();
+  // 1) ИИ-детектор турника (YOLO): есть ли перекладина там, где руки
+  if (T.hanging) {
+    const yb = yoloMatch(lm);
+    if (yb) {
+      T.lastSeen = now; T.src = 'ИИ';
+      if (!T.locked) { T.locked = true; say('Турник найден'); }
+      const cy = (yb.y1 + yb.y2) / 2;
+      if (now - T.ridgeAt > 1000 || !T.bar) T.bar = { x1: yb.x1, y1: cy, x2: yb.x2, y2: cy };
+    }
+  }
+  // 2) точная линия перекладины по картинке (каждые 3 кадра)
   if (T.hanging && frame % 3 === 0) {
     const { g, W, H } = grabGray();
     const r = detectBar(g, W, H, lm, T.lockDy);
     const hit = !!(r && r.found);
+    if (hit) { T.bar = r.line; T.ridgeAt = now; }
     if (T.lockDy == null) {
       T.hits.push(hit ? r.dy : null); if (T.hits.length > 7) T.hits.shift();
       const good = T.hits.filter(v => v != null);
-      if (good.length >= 5) { T.lockDy = good.sort((a, b) => a - b)[2]; T.bar = r.line; T.lastSeen = performance.now(); say('Турник найден'); }
-      else if (hit) T.bar = r.line;
-    } else if (hit) { T.bar = r.line; T.lastSeen = performance.now(); }
-    else if (performance.now() - T.lastSeen > 6000) { T.lockDy = null; T.hits = []; } // потеряли надолго: ищем заново
+      if (good.length >= 5) {
+        T.lockDy = good.sort((a, b) => a - b)[2]; T.lastSeen = now;
+        if (!T.locked) { T.locked = true; T.src = 'линия'; say('Турник найден'); }
+      }
+    } else if (hit) { if (T.locked) T.lastSeen = now; }
+    else if (now - T.ridgeAt > 6000) { T.lockDy = null; T.hits = []; }
   }
-  if (T.lockDy == null || !T.bar) return;
+  if (T.locked && now - T.lastSeen > 12000) { T.locked = false; } // долго не видно: ищем заново
+  if (!T.locked || !T.bar) return;
 
   const mouthX = (lm[9].x + lm[10].x) / 2, mouthY = (lm[9].y + lm[10].y) / 2;
   const barMouth = barYAt(T.bar, mouthX);
   const barWr = barYAt(T.bar, (lm[15].x + lm[16].x) / 2);
   const onBar = T.hanging && Math.abs(wrY - barWr) < 0.08;
+  T.dbg = { mouthY, barMouth, elbow: 0, wrY, barWr };
   const elbow = (angle(lm[11], lm[13], lm[15]) + angle(lm[12], lm[14], lm[16])) / 2;
   const up = mouthY < barMouth;
   const down = elbow > 145 && lm[0].y > barMouth + 0.05;
-  T.onBar = onBar;
+  T.onBar = onBar; T.dbg.elbow = elbow; T.dbg.up = up; T.dbg.down = down;
 
   const counting = mode === 'train' ? training : (room && room.phase === 'go');
   if (!onBar) { T.phase = 'wait'; judge.win = null; return; }
@@ -437,8 +490,8 @@ function rep() {
 function setCount(c) { $('meC').textContent = c; }
 function chips() {
   const b = $('cBar'), body = $('cBody');
-  if (barOk()) { b.className = 'chip ok'; b.textContent = '✅ турник найден'; }
-  else if (T.lockDy != null) { b.className = 'chip bad'; b.textContent = T.hanging ? '⚠️ турник потерян' : '🔎 повисни на турнике'; }
+  if (barOk()) { b.className = 'chip ok'; b.textContent = T.src === 'ИИ' ? '✅ ИИ видит турник' : '✅ турник найден'; }
+  else if (T.locked) { b.className = 'chip bad'; b.textContent = T.hanging ? '⚠️ турник потерян' : '🔎 повисни на турнике'; }
   else { b.className = 'chip bad'; b.textContent = T.hanging ? '🔎 ищу турник…' : '🔎 повисни на турнике'; }
   body.className = 'chip ' + (T.body ? 'ok' : 'bad');
   body.textContent = !T.body ? '🧍 не вижу голову и руки' : !T.legs ? '🦵 ноги не в кадре' : T.onBar ? '💪 на турнике' : '🧍 вижу тебя';
@@ -473,5 +526,5 @@ function tick() {
 // ---------- старт ----------
 renderProfile(); net();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-window.__pr = { me, T, get room() { return room; } }; // для отладки
+window.__pr = { me, T, Y, judge, get room() { return room; } }; // для отладки
 }
